@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escáner QR con Historial de Tiempo</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans min-h-screen">
+
+    <div class="container mx-auto max-w-4xl p-4 sm:p-6">
+        
+        <header class="text-center my-6">
+            <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-indigo-400 flex items-center justify-center gap-3">
+                <i class="fa-solid fa-qrcode"></i> Lector QR con Timestamp
+            </h1>
+            <p class="text-slate-400 text-sm mt-1">Escanea códigos y almacena las lecturas con fecha y hora exacta.</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-6">
+            
+            <div class="md:col-span-2 space-y-4">
+                <div class="bg-slate-800 p-4 rounded-2xl shadow-xl border border-slate-700">
+                    <h2 class="text-sm font-semibold tracking-wider uppercase text-slate-400 mb-3 flex items-center gap-2">
+                        <i class="fa-solid fa-camera"></i> Control de Cámara
+                    </h2>
+                    
+                    <div id="contenedor-lector" class="w-full aspect-square bg-slate-950 rounded-xl border border-dashed border-slate-600 overflow-hidden flex items-center justify-center relative">
+                        <div id="reader" class="w-full h-full"></div>
+                        <div id="placeholder-camara" class="absolute text-center p-4 text-slate-500">
+                            <i class="fa-solid fa-video-slash text-4xl mb-2 block"></i>
+                            <span class="text-xs">Cámara apagada</span>
+                        </div>
+                    </div>
+
+                    <button onclick="alternarEscaneoQR()" id="btn-escaner" class="w-full mt-4 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-medium py-3 px-4 rounded-xl transition-all shadow-lg shadow-indigo-600/20 flex justify-center items-center gap-2 cursor-pointer">
+                        <i class="fa-solid fa-play" id="icono-btn"></i> <span id="texto-btn">Activar Cámara</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="md:col-span-3">
+                <div class="bg-slate-800 p-4 sm:p-5 rounded-2xl shadow-xl border border-slate-700 min-h-[300px] flex flex-col">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-sm font-semibold tracking-wider uppercase text-slate-400 flex items-center gap-2">
+                            <i class="fa-solid fa-clock-rotate-left text-emerald-400"></i> Datos Registrados
+                        </h2>
+                        <button onclick="limpiarHistorial()" class="text-xs text-rose-400 hover:text-rose-300 transition-colors flex items-center gap-1 cursor-pointer">
+                            <i class="fa-solid fa-trash-can"></i> Limpiar todo
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto flex-grow">
+                        <div class="max-h-[350px] overflow-y-auto pr-1">
+                            <table class="min-w-full text-left text-xs sm:text-sm">
+                                <thead class="text-slate-400 font-medium uppercase text-[10px] tracking-wider border-b border-slate-700 sticky top-0 bg-slate-800">
+                                    <tr>
+                                        <th class="pb-2">Fecha y Hora</th>
+                                        <th class="pb-2">Contenido del QR</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lista-registros" class="divide-y divide-slate-700/50 text-slate-300">
+                                    </tbody>
+                            </table>
+                            <div id="historial-vacio" class="text-center py-12 text-slate-500 italic text-sm">
+                                No hay códigos escaneados aún.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Array para almacenar temporalmente las lecturas
+        let registrosQR = [];
+        let html5QrScanner = null;
+        let escanerActivo = false;
+
+        // Al cargar la página, recuperamos si hay datos previos en la sesión del navegador
+        document.addEventListener("DOMContentLoaded", () => {
+            const guardados = localStorage.getItem("historial_qr");
+            if (guardados) {
+                registrosQR = JSON.parse(guardados);
+                actualizarTablaHistorial();
+            }
+        });
+
+        function alternarEscaneoQR() {
+            if (!escanerActivo) {
+                encenderCamara();
+            } else {
+                apagarCamara();
+            }
+        }
+
+        function encenderCamara() {
+            if (!html5QrScanner) {
+                // Instancia el objeto lector apuntando al ID del div contenedor
+                html5QrScanner = new Html5Qrcode("reader");
+            }
+
+            document.getElementById("placeholder-camara").classList.add("hidden");
+
+            const qrSuccessCallback = (decodedText) => {
+                // Sonido nativo del sistema opcional o alerta silenciosa
+                procesarLecturaQR(decodedText);
+                
+                // Detenemos la cámara brevemente para evitar escaneos duplicados infinitos por segundo
+                apagarCamara();
+                
+                // Efecto visual rápido de confirmación
+                document.getElementById("contenedor-lector").classList.add("border-emerald-500", "bg-slate-900");
+                setTimeout(() => {
+                    document.getElementById("contenedor-lector").classList.remove("border-emerald-500", "bg-slate-900");
+                }, 800);
+            };
+
+            // Configuración óptima para procesamiento en smartphones
+            const config = { 
+                fps: 15, 
+                qrbox: (width, height) => {
+                    return { width: width * 0.7, height: height * 0.7 };
+                }
+            };
+
+            // { facingMode: "environment" } fuerza al navegador a usar la cámara trasera/principal del smartphone
+            html5QrScanner.start({ facingMode: "environment" }, config, qrSuccessCallback)
+            .then(() => {
+                escanerActivo = true;
+                actualizarInterfazBoton(true);
+            })
+            .catch((err) => {
+                console.error("Error al iniciar cámara: ", err);
+                document.getElementById("placeholder-camara").classList.remove("hidden");
+                alert("No se pudo acceder a la cámara. Asegúrate de otorgar los permisos necesarios y estar bajo un entorno seguro HTTPS.");
+            });
+        }
+
+        function apagarCamara() {
+            if (html5QrScanner && escanerActivo) {
+                html5QrScanner.stop()
+                .then(() => {
+                    escanerActivo = false;
+                    actualizarInterfazBoton(false);
+                    document.getElementById("placeholder-camara").classList.remove("hidden");
+                })
+                .catch((err) => console.error("Error al detener cámara: ", err));
+            }
+        }
+
+        function actualizarInterfazBoton(activo) {
+            const btn = document.getElementById("btn-escaner");
+            const icono = document.getElementById("icono-btn");
+            const texto = document.getElementById("texto-btn");
+
+            if (activo) {
+                btn.classList.replace("bg-indigo-600", "bg-rose-600");
+                btn.classList.replace("hover:bg-indigo-500", "hover:bg-rose-500");
+                icono.className = "fa-solid fa-stop";
+                texto.innerText = "Detener Cámara";
+            } else {
+                btn.classList.replace("bg-rose-600", "bg-indigo-600");
+                btn.classList.replace("hover:bg-rose-500", "hover:bg-indigo-500");
+                icono.className = "fa-solid fa-play";
+                texto.innerText = "Activar Cámara";
+            }
+        }
+
+        function procesarLecturaQR(contenido) {
+            const ahora = new Date();
+            
+            // Formateadores nativos de JS para una visualización limpia
+            const fechaStr = ahora.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+            const horaStr = ahora.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+            const nuevoRegistro = {
+                timestamp: `${fechaStr} - ${horaStr}`,
+                datos: contenido
+            };
+
+            // Insertamos el registro al inicio del array para que aparezca arriba en la tabla
+            registrosQR.unshift(nuevoRegistro);
+            
+            // Persistencia en el navegador
+            localStorage.setItem("historial_qr", JSON.stringify(registrosQR));
+            
+            actualizarTablaHistorial();
+        }
+
+        function actualizarTablaHistorial() {
+            const tbody = document.getElementById("lista-registros");
+            const placeholderVacio = document.getElementById("historial-vacio");
+            
+            tbody.innerHTML = "";
+
+            if (registrosQR.length === 0) {
+                placeholderVacio.classList.remove("hidden");
+                return;
+            }
+
+            placeholderVacio.classList.add("hidden");
+
+            registrosQR.forEach(reg => {
+                // Validar si el texto es una URL para hacerlo cliqueable automáticamente
+                let celdaContenido = encodeHTML(reg.datos);
+                if (reg.datos.startsWith("http://") || reg.datos.startsWith("https://")) {
+                    celdaContenido = `<a href="${reg.datos}" target="_blank" class="text-indigo-400 hover:underline break-all flex items-center gap-1">${encodeHTML(reg.datos)} <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i></a>`;
+                }
+
+                tbody.innerHTML += `
+                    <tr class="hover:bg-slate-700/30 transition-colors">
+                        <td class="py-3 pr-2 font-mono text-slate-400 whitespace-nowrap">${reg.timestamp}</td>
+                        <td class="py-3 font-medium text-slate-200 break-all max-w-xs sm:max-w-none">${celdaContenido}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        function limpiarHistorial() {
+            if (confirm("¿Estás seguro de que deseas borrar todo el historial acumulado?")) {
+                registrosQR = [];
+                localStorage.removeItem("historial_qr");
+                actualizarTablaHistorial();
+            }
+        }
+
+        // Función auxiliar de seguridad para mitigar ataques XSS al renderizar texto plano del QR en HTML
+        function encodeHTML(str) {
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+    </script>
+</body>
+</html>
